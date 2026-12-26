@@ -3,6 +3,8 @@ import {
   AuthenticationRegistry,
   AuthenticationStorage,
   SessionCookieProvider,
+  type OidcStateStore,
+  type OidcTransaction,
   type SessionRecord,
   type SessionStore,
 } from '@nestjs/authentication';
@@ -14,9 +16,9 @@ declare module '@nestjs/authentication' {
   }
 }
 
-/** Sessiya cookie orqali kirish. Sessiyalar bazada turadi: server qayta yonsa ham chiqib ketmaysiz. */
+/** Sessiya cookie orqali kirish. Sessiyalar va Google tranzaksiyalari bazada turadi. */
 @Injectable()
-export class SessionAuth extends SessionCookieProvider<User> implements SessionStore {
+export class SessionAuth extends SessionCookieProvider<User> implements SessionStore, OidcStateStore {
   constructor(
     private readonly db: DbService,
     registry: AuthenticationRegistry,
@@ -24,46 +26,65 @@ export class SessionAuth extends SessionCookieProvider<User> implements SessionS
   ) {
     super();
     registry.registerProvider(this);
-    storage.registerSource({ sessions: this });
+    storage.registerSource({ sessions: this, oidcStates: this });
   }
 
-  validate(session: SessionRecord) {
-    return this.db.data.users.find((u) => u.id === session.userId) ?? null;
+  async validate(session: SessionRecord) {
+    return (await this.db.read()).users.find((u) => u.id === session.userId) ?? null;
   }
 
   async getSession(id: string) {
-    const found = this.db.data.sessions.find((s) => s.id === id);
+    const found = (await this.db.read()).sessions.find((s) => s.id === id);
     return found && { ...found };
   }
 
   async createSession(record: SessionRecord) {
-    const now = Date.now();
-    this.db.data.sessions = this.db.data.sessions.filter((s) => s.expiresAt.getTime() > now);
-    this.db.data.sessions.push({ ...record });
-    this.db.save();
+    await this.db.update((data) => {
+      const now = Date.now();
+      data.sessions = data.sessions.filter((s) => s.expiresAt.getTime() > now);
+      data.sessions.push({ ...record });
+    });
   }
 
   async touchSession(id: string, lastActiveAt: Date) {
-    const s = this.db.data.sessions.find((x) => x.id === id);
-    if (s && s.lastActiveAt < lastActiveAt) {
-      s.lastActiveAt = lastActiveAt;
-      this.db.save();
-    }
+    await this.db.update((data) => {
+      const s = data.sessions.find((x) => x.id === id);
+      if (s && s.lastActiveAt < lastActiveAt) s.lastActiveAt = lastActiveAt;
+    });
   }
 
   async deleteSession(id: string) {
-    const before = this.db.data.sessions.length;
-    this.db.data.sessions = this.db.data.sessions.filter((s) => s.id !== id);
-    this.db.save();
-    return this.db.data.sessions.length < before;
+    return this.db.update((data) => {
+      const before = data.sessions.length;
+      data.sessions = data.sessions.filter((s) => s.id !== id);
+      return data.sessions.length < before;
+    });
   }
 
   async listUserSessions(userId: string) {
-    return this.db.data.sessions.filter((s) => s.userId === userId).map((s) => ({ ...s }));
+    return (await this.db.read()).sessions.filter((s) => s.userId === userId).map((s) => ({ ...s }));
   }
 
   async deleteUserSessions(userId: string) {
-    this.db.data.sessions = this.db.data.sessions.filter((s) => s.userId !== userId);
-    this.db.save();
+    await this.db.update((data) => {
+      data.sessions = data.sessions.filter((s) => s.userId !== userId);
+    });
+  }
+
+  async saveOidcState(transaction: OidcTransaction) {
+    await this.db.update((data) => {
+      data.oidcStates = data.oidcStates.filter((t) => t.expiresAt > transaction.createdAt).slice(-500);
+      data.oidcStates.push({ ...transaction });
+    });
+  }
+
+  async consumeOidcState(state: string) {
+    // Begona callback so'rovlari bazaga yozmasin.
+    if (!(await this.db.read()).oidcStates.some((t) => t.state === state)) return undefined;
+    return this.db.update((data) => {
+      const found = data.oidcStates.find((t) => t.state === state);
+      data.oidcStates = data.oidcStates.filter((t) => t.state !== state);
+      return found;
+    });
   }
 }

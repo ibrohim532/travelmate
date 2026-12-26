@@ -33,7 +33,7 @@ export class AuthController {
   @Post('register')
   async register(@Body({ schema: registerSchema }) body: z.infer<typeof registerSchema>) {
     const passwordHash = await this.hasher.hash(body.password);
-    const user = this.users.create({ name: body.name, email: body.email, passwordHash });
+    const user = await this.users.create({ name: body.name, email: body.email, passwordHash });
     await this.signInService.signIn(user.id, { method: 'password' });
     return { user: this.users.publicView(user) };
   }
@@ -43,7 +43,7 @@ export class AuthController {
   @Post('login')
   @HttpCode(200)
   async login(@Body({ schema: loginSchema }) body: z.infer<typeof loginSchema>) {
-    const user = this.users.findByEmail(body.email);
+    const user = await this.users.findByEmail(body.email);
     // Foydalanuvchi bo'lmasa ham hash tekshiriladi (vaqt orqali email aniqlanmasin).
     const valid = await this.hasher.verify(body.password, user?.passwordHash);
     if (!user || !valid) throw new UnauthorizedException('Email yoki parol noto‘g‘ri');

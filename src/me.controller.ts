@@ -11,7 +11,7 @@ const profileSchema = z
     name: z.string().trim().min(2).max(60),
     phone: z.string().trim().max(25),
     visibleToTravelers: z.boolean(),
-    avatar: z.string().max(200_000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, 'Rasm noto‘g‘ri'),
+    avatar: z.string().max(60_000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, 'Rasm noto‘g‘ri'),
   })
   .partial();
 
@@ -20,21 +20,21 @@ export class MeController {
   constructor(private readonly users: UsersService, private readonly bookings: BookingsService) {}
 
   @Patch()
-  update(@CurrentUser() user: User, @Body({ schema: profileSchema }) body: z.infer<typeof profileSchema>) {
-    return { user: this.users.publicView(this.users.update(user, body)) };
+  async update(@CurrentUser() user: User, @Body({ schema: profileSchema }) body: z.infer<typeof profileSchema>) {
+    return { user: this.users.publicView(await this.users.update(user.id, body)) };
   }
 
   @Put('favorites/:city')
-  addFavorite(@CurrentUser() user: User, @Param('city') city: string) {
+  async addFavorite(@CurrentUser() user: User, @Param('city') city: string) {
     if (!Object.hasOwn(CITIES, city)) throw new BadRequestException('Bunday shahar yo‘q');
-    this.users.update(user, { favorites: [...new Set([...user.favorites, city])] });
-    return { favorites: user.favorites };
+    const saved = await this.users.update(user.id, (u) => (u.favorites = [...new Set([...u.favorites, city])]));
+    return { favorites: saved.favorites };
   }
 
   @Delete('favorites/:city')
-  removeFavorite(@CurrentUser() user: User, @Param('city') city: string) {
-    this.users.update(user, { favorites: user.favorites.filter((c) => c !== city) });
-    return { favorites: user.favorites };
+  async removeFavorite(@CurrentUser() user: User, @Param('city') city: string) {
+    const saved = await this.users.update(user.id, (u) => (u.favorites = u.favorites.filter((c) => c !== city)));
+    return { favorites: saved.favorites };
   }
 
   @Get('travelers')

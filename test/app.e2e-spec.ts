@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { Test } from '@nestjs/testing';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { PasswordHasher } from '@nestjs/authentication';
+import pg from 'pg';
 import request from 'supertest';
 import { AppModule } from './../src/app.module.js';
 import { setupApp } from './../src/setup.js';
@@ -52,6 +53,14 @@ describe('TravelMate (e2e)', () => {
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tm-'));
     process.env.DATA_FILE = join(dir, 'db.json');
+    // TEST_DATABASE_URL berilsa, testlar haqiqiy Postgres'da ishlaydi (app_state tozalanadi!).
+    if (process.env.TEST_DATABASE_URL) {
+      process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+      const client = new pg.Client(process.env.TEST_DATABASE_URL);
+      await client.connect();
+      await client.query('DROP TABLE IF EXISTS app_state');
+      await client.end();
+    } else delete process.env.DATABASE_URL;
     process.env.GOOGLE_CLIENT_ID = 'test-id';
     process.env.GOOGLE_CLIENT_SECRET = 'test-secret';
     vi.stubGlobal('fetch', fakeGoogle);
@@ -103,6 +112,13 @@ describe('TravelMate (e2e)', () => {
     await a.get(`/bookings/${id}/qr`).expect(200).expect('Content-Type', /svg/);
     await a.patch(`/bookings/${id}/cancel`).expect(204);
     await b.post('/bookings').send(booking).expect(201);
+  });
+
+  it('gives one seat to only one of simultaneous bookings', async () => {
+    const users = [];
+    for (const n of [1, 2, 3, 4]) users.push(await signUp(`u${n}@example.com`));
+    const results = await Promise.all(users.map((u) => u.post('/bookings').send(booking)));
+    expect(results.map((r) => r.status).sort()).toEqual([201, 409, 409, 409]);
   });
 
   it('shows only opted-in companions without contact data', async () => {

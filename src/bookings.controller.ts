@@ -44,24 +44,24 @@ export class BookingsController {
 
   @Patch(':id/cancel')
   @HttpCode(204)
-  cancel(@CurrentUser() user: User, @Param('id') id: string) {
-    this.bookings.cancel(user.id, id);
+  async cancel(@CurrentUser() user: User, @Param('id') id: string) {
+    await this.bookings.cancel(user.id, id);
   }
 
   @Put(':id/checklist')
   @HttpCode(204)
-  checklist(
+  async checklist(
     @CurrentUser() user: User,
     @Param('id') id: string,
     @Body({ schema: checklistSchema }) body: z.infer<typeof checklistSchema>,
   ) {
-    this.bookings.setChecklist(user.id, id, body.items);
+    await this.bookings.setChecklist(user.id, id, body.items);
   }
 
   @Get(':id/qr')
   @Header('Content-Type', 'image/svg+xml')
-  qr(@CurrentUser() user: User, @Param('id') id: string) {
-    const b = this.bookings.findOwn(user.id, id);
+  async qr(@CurrentUser() user: User, @Param('id') id: string) {
+    const b = await this.bookings.findOwn(user.id, id);
     return QRCode.toString(`TRAVELMATE|${b.id}|${b.flightNumber}|${b.from}-${b.to}|${b.date}|${b.seat}`, { type: 'svg', margin: 1 });
   }
 }

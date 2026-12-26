@@ -1,4 +1,4 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DbService, type User } from './db.service.js';
 
@@ -6,21 +6,20 @@ import { DbService, type User } from './db.service.js';
 export class UsersService {
   constructor(private readonly db: DbService) {}
 
-  findByEmail(email: string) {
-    return this.db.data.users.find((u) => u.email === email.toLowerCase());
+  async findByEmail(email: string) {
+    return (await this.db.read()).users.find((u) => u.email === email.toLowerCase());
   }
 
-  findByGoogle(sub: string) {
-    return this.db.data.users.find((u) => u.googleSub === sub);
+  async findByGoogle(sub: string) {
+    return (await this.db.read()).users.find((u) => u.googleSub === sub);
   }
 
-  findById(id: string) {
-    return this.db.data.users.find((u) => u.id === id);
+  async findById(id: string) {
+    return (await this.db.read()).users.find((u) => u.id === id);
   }
 
-  create(input: Pick<User, 'email' | 'name'> & Partial<User>): User {
+  create(input: Pick<User, 'email' | 'name'> & Partial<User>): Promise<User> {
     const email = input.email.toLowerCase();
-    if (this.findByEmail(email)) throw new ConflictException('Bu email allaqachon ro‘yxatdan o‘tgan');
     const user: User = {
       phone: '',
       visibleToTravelers: false,
@@ -30,15 +29,21 @@ export class UsersService {
       id: randomUUID(),
       createdAt: new Date().toISOString(),
     };
-    this.db.data.users.push(user);
-    this.db.save();
-    return user;
+    return this.db.update((data) => {
+      if (data.users.some((u) => u.email === email)) throw new ConflictException('Bu email allaqachon ro‘yxatdan o‘tgan');
+      data.users.push(user);
+      return user;
+    });
   }
 
-  update(user: User, patch: Partial<User>) {
-    Object.assign(user, patch);
-    this.db.save();
-    return user;
+  update(id: string, change: Partial<User> | ((user: User) => void)): Promise<User> {
+    return this.db.update((data) => {
+      const user = data.users.find((u) => u.id === id);
+      if (!user) throw new NotFoundException('Foydalanuvchi topilmadi');
+      if (typeof change === 'function') change(user);
+      else Object.assign(user, change);
+      return user;
+    });
   }
 
   /** Brauzerga yuboriladigan ko'rinish: parol hash'i hech qachon chiqmaydi. */

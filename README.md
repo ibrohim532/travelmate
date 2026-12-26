@@ -25,6 +25,15 @@ Sayt: http://localhost:3000
 Saytni internetga chiqarsangiz, `APP_URL` ni `https://sizning-domen` qiling va shu domenning callback manzilini ham Google'ga qo'shing.
 `.env` faylini GitHub'ga yuklamang.
 
+## Vercel'ga joylash
+
+1. Kodni GitHub'ga yuklang (`.env` yuklanmaydi).
+2. vercel.com → Add New → Project → repozitoriyni tanlang → Deploy. Birinchi deploy bazasiz ishlamaydi, bu normal.
+3. Loyihada Storage → Neon (Postgres) yarating va ulang. `DATABASE_URL` o'zi qo'shiladi.
+4. Settings → Environment Variables: `APP_URL` (`https://loyiha-nomi.vercel.app`), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`.
+5. Google Console'da shu domenni origin, `https://loyiha-nomi.vercel.app/auth/google/callback` ni redirect URI qilib qo'shing.
+6. Deployments → Redeploy.
+
 ## Imkoniyatlar
 
 - Email/parol va Google orqali kirish, 14 kunlik sessiya
@@ -42,6 +51,6 @@ npm test
 ## Cheklovlar
 
 - Reyslar va narxlar demo; to'lov yo'q.
-- Ma'lumotlar `data/db.json` faylida. Bitta server uchun yetadi; jiddiy foydalanishda PostgreSQL kerak.
+- Ma'lumotlar bitta JSON hujjatda (lokalda `data/db.json`, serverda Postgres). Demo va kichik auditoriya uchun; foydalanuvchilar ko'paysa alohida jadvallarga o'tish kerak.
+- Rate limit har bir server nusxasida alohida hisoblanadi.
 - Email tasdiqlash va parolni tiklash hali yo'q.
-# travelmate

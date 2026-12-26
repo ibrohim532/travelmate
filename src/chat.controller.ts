@@ -26,7 +26,7 @@ export class ChatController {
   @HttpCode(204)
   @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: 40, ttl: 60_000 } })
-  send(@CurrentUser() user: User, @Param('room') name: string, @Body({ schema: messageSchema }) body: z.infer<typeof messageSchema>) {
-    this.chat.add(room(name), user, body.text);
+  async send(@CurrentUser() user: User, @Param('room') name: string, @Body({ schema: messageSchema }) body: z.infer<typeof messageSchema>) {
+    await this.chat.add(room(name), user, body.text);
   }
 }

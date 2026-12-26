@@ -9,13 +9,12 @@ export class GoogleAccountResolver extends OidcAccountResolver {
     registry.registerHandler('oidc', this);
   }
 
-  resolveUser(profile: OidcProfile, _tokens: OAuthTokens, { linkTo }: OidcResolveContext) {
-    const known = this.users.findByGoogle(profile.subject);
+  async resolveUser(profile: OidcProfile, _tokens: OAuthTokens, { linkTo }: OidcResolveContext) {
+    const known = await this.users.findByGoogle(profile.subject);
 
     if (linkTo) {
       if (known && known.id !== linkTo.id) throw new ConflictException('google_taken');
-      const user = this.users.findById(linkTo.id);
-      return user ? this.users.update(user, { googleSub: profile.subject }) : null;
+      return this.users.update(linkTo.id, { googleSub: profile.subject });
     }
 
     if (known) return known;
@@ -23,7 +22,7 @@ export class GoogleAccountResolver extends OidcAccountResolver {
 
     // Parol bilan ochilgan akkauntni avtomatik ulamaymiz: emaili tasdiqlanmagan,
     // birov sizdan oldin shu email bilan ro'yxatdan o'tgan bo'lishi mumkin.
-    if (this.users.findByEmail(profile.email)) throw new ConflictException('use_password');
+    if (await this.users.findByEmail(profile.email)) throw new ConflictException('use_password');
 
     return this.users.create({
       email: profile.email,

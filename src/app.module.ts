@@ -20,7 +20,10 @@ export class AppModule {
   static register(): DynamicModule {
     const clientId = process.env.GOOGLE_CLIENT_ID;
     const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-    const appUrl = process.env.APP_URL || `http://localhost:${process.env.PORT || 3000}`;
+    const vercelHost = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+    const appUrl = (
+      process.env.APP_URL || (vercelHost ? `https://${vercelHost}` : `http://localhost:${process.env.PORT || 3000}`)
+    ).replace(/\/+$/, '');
     const googleEnabled = Boolean(clientId && clientSecret);
     const providers: Provider[] = [
       DbService,
@@ -41,7 +44,7 @@ export class AppModule {
             idleTtl: '7d',
             cookie: { secure: appUrl.startsWith('https://') },
           },
-          // Google tranzaksiyalari 10 daqiqalik, xotirada tursa yetadi (bitta server).
+          // Ishlatilmaydigan qismlar (refresh token) uchun xotira yetadi.
           allowInMemoryStorage: true,
           ...(googleEnabled && {
             oidc: {
