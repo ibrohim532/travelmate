@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0a0f2c">
+<title>TravelMate — Reyslar</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/assets/icon.svg">
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<main class="wrap">
+  <div class="page-head"><h1>Reys tanlang</h1></div>
+  <div class="panel search">
+    <label>Qayerdan<select id="from"></select></label>
+    <label>Qayerga<select id="to"></select></label>
+    <label>Sana<input type="date" id="date"></label>
+    <label>Yo‘lovchilar<select id="count"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+  </div>
+  <div class="toolbar">
+    <div class="chips" id="cabin"><button class="chip" data-v="Economy" aria-pressed="true">Economy</button><button class="chip" data-v="Business" aria-pressed="false">Business</button></div>
+    <div class="chips" id="sort"><button class="chip" data-v="time" aria-pressed="true">Ertaroq</button><button class="chip" data-v="price" aria-pressed="false">Arzonroq</button></div>
+  </div>
+  <div class="days" id="days"></div>
+  <div id="list" style="margin-top:20px"></div>
+</main>
+<dialog id="modal">
+  <div style="display:flex;justify-content:space-between;gap:12px"><div><h2 id="title"></h2><p class="muted" id="subtitle"></p></div><button class="btn ghost small" id="close">Yopish</button></div>
+  <div class="book">
+    <div class="cabin" id="seats"></div>
+    <form class="stack" id="form">
+      <div class="stack" id="passengers"></div>
+      <label>Aloqa uchun telefon<input id="phone" type="tel" required minlength="7" placeholder="+998 90 123 45 67"></label>
+      <p id="total" class="display"></p>
+      <p class="error-text" id="error" role="alert"></p>
+      <button class="btn" id="pay">Bron qilish</button>
+      <p class="muted" style="font-size:12px">Demo: karta so‘ralmaydi, pul yechilmaydi.</p>
+    </form>
+  </div>
+</dialog>
+<script type="module">
+import { $, el, api, setup, toast, money, dateText, loginUrl } from '/assets/app.js';
+
+const { user } = await setup();
+const { cities, today, rows, businessRows, businessFactor } = await api('/flights/cities');
+const params = new URLSearchParams(location.search);
+const state = { cabin: 'Economy', sort: 'time', flights: [], flight: null, seats: [] };
+
+for (const [code, c] of Object.entries(cities)) {
+  $('#from').add(new Option(`${c.name} (${code})`, code));
+  $('#to').add(new Option(`${c.name} (${code})`, code));
+}
+$('#from').value = cities[params.get('from')] ? params.get('from') : 'TAS';
+$('#to').value = cities[params.get('to')] ? params.get('to') : 'IST';
+$('#date').min = today;
+$('#date').value = params.get('date') >= today ? params.get('date') : today;
+
+const gone = (f) => Date.parse(`${$('#date').value}T${f.time}:00Z`) - cities[f.from].tz * 3600000 <= Date.now();
+const count = () => Number($('#count').value);
+const price = (f) => Math.round(f.price * (state.cabin === 'Business' ? businessFactor : 1));
+
+function renderDays() {
+  $('#days').replaceChildren(...Array.from({ length: 10 }, (_, i) => {
+    const d = new Date(`${today}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + i);
+    const iso = d.toISOString().slice(0, 10);
+    return el('button', { className: 'chip', 'aria-pressed': String(iso === $('#date').value), onclick: () => { $('#date').value = iso; search(); } }, dateText(iso));
+  }));
+}
+
+function renderFlights() {
+  const list = [...state.flights].sort((a, b) => (state.sort === 'price' ? a.price - b.price : a.time.localeCompare(b.time)));
+  if (!list.length) return $('#list').replaceChildren(el('div', { className: 'empty' }, 'Jo‘nash va borish shahri har xil bo‘lsin.'));
+  $('#list').replaceChildren(...list.map((f) =>
+    el('article', { className: 'ticket' },
+      el('div', { className: 'main' },
+        el('strong', {}, f.airline), el('small', {}, `${f.number}, ${state.cabin}`),
+        el('div', { className: 'legs' },
+          el('div', {}, el('strong', {}, f.time), el('small', {}, cities[f.from].name)),
+          el('div', { className: 'path' }, `✈ ${Math.floor(f.duration / 60)} soat ${f.duration % 60} daq`),
+          el('div', {}, el('strong', {}, f.arrival), el('small', {}, cities[f.to].name + (f.nextDay ? ', ertasi kuni' : ''))))),
+      el('div', { className: 'stub' },
+        el('span', { className: 'price' }, money(price(f) * count())),
+        el('small', {}, `${count()} kishi uchun`),
+        el('button', { className: 'btn small', disabled: gone(f), onclick: () => open(f) }, gone(f) ? 'Uchib ketgan' : 'Joy tanlash')))));
+}
+
+async function search() {
+  const q = new URLSearchParams({ from: $('#from').value, to: $('#to').value, date: $('#date').value });
+  history.replaceState(null, '', `?${q}`);
+  renderDays();
+  try {
+    state.flights = await api(`/flights?${q}`);
+    renderFlights();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function renderSeats() {
+  const business = state.cabin === 'Business';
+  const taken = await api(`/bookings/seats?${new URLSearchParams({ flightId: state.flight.id, date: $('#date').value })}`);
+  const nodes = [];
+  for (let row = business ? 1 : businessRows + 1; row <= (business ? businessRows : rows); row++) {
+    for (const letter of ['A', 'B', '', 'C', 'D']) {
+      if (!letter) { nodes.push(el('span', {}, row)); continue; }
+      const id = row + letter;
+      const button = el('button', {
+        type: 'button', className: 'seat', disabled: taken.includes(id), 'aria-label': `Joy ${id}`, 'aria-pressed': String(state.seats.includes(id)),
+        onclick: () => {
+          if (state.seats.includes(id)) state.seats = state.seats.filter((s) => s !== id);
+          else if (state.seats.length < count()) state.seats.push(id);
+          else return toast(`${count()} ta joy tanlandi. Almashtirish uchun avval bittasini bekor qiling.`);
+          button.setAttribute('aria-pressed', String(state.seats.includes(id)));
+          renderTotal();
+        },
+      }, letter);
+      nodes.push(button);
+    }
+  }
+  $('#seats').replaceChildren(...nodes);
+}
+
+function renderTotal() {
+  $('#total').textContent = money(price(state.flight) * count());
+  $('#pay').textContent = state.seats.length === count() ? `Bron qilish (${state.seats.join(', ')})` : `Joy tanlang: ${state.seats.length}/${count()}`;
+}
+
+async function open(flight) {
+  if (!user) return location.assign(loginUrl());
+  Object.assign(state, { flight, seats: [] });
+  $('#title').textContent = `${cities[flight.from].name} → ${cities[flight.to].name}`;
+  $('#subtitle').textContent = `${flight.number}, ${dateText($('#date').value)}, ${flight.time}, ${state.cabin}`;
+  $('#error').textContent = '';
+  $('#passengers').replaceChildren(...Array.from({ length: count() }, (_, i) =>
+    el('label', {}, `${i + 1}-yo‘lovchi ismi va familiyasi`, el('input', { className: 'pname', required: true, minLength: 2, value: i === 0 ? user.name : '' }))));
+  $('#phone').value = user.phone;
+  renderTotal();
+  $('#modal').showModal();
+  await renderSeats().catch((e) => toast(e.message, true));
+}
+
+$('#form').onsubmit = async (event) => {
+  event.preventDefault();
+  if (state.seats.length !== count()) return ($('#error').textContent = 'Har bir yo‘lovchiga joy tanlang.');
+  $('#pay').disabled = true;
+  try {
+    await api('/bookings', 'POST', {
+      from: state.flight.from, to: state.flight.to, flightNumber: state.flight.number, date: $('#date').value, cabin: state.cabin,
+      phone: $('#phone').value,
+      passengers: [...document.querySelectorAll('.pname')].map((input, i) => ({ name: input.value, seat: state.seats[i] })),
+    });
+    location.href = '/profile.html?booked=1';
+  } catch (e) {
+    $('#error').textContent = e.message;
+    if (e.status === 409) { state.seats = []; await renderSeats(); renderTotal(); }
+  } finally { $('#pay').disabled = false; }
+};
+$('#close').onclick = () => $('#modal').close();
+
+for (const id of ['#from', '#to', '#date', '#count']) $(id).onchange = () => { if (!$('#date').value || $('#date').value < today) $('#date').value = today; search(); };
+for (const [id, key] of [['#cabin', 'cabin'], ['#sort', 'sort']]) {
+  $(id).onclick = (e) => {
+    if (!e.target.dataset.v) return;
+    state[key] = e.target.dataset.v;
+    for (const b of $(id).children) b.setAttribute('aria-pressed', String(b === e.target));
+    renderFlights();
+  };
+}
+search();
+</script>
+</body>
+</html>

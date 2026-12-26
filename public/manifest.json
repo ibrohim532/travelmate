@@ -1,0 +1,10 @@
+{
+  "name": "TravelMate",
+  "short_name": "TravelMate",
+  "description": "Sayohatingiz uchun aqlli yordamchi",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0a0f2c",
+  "theme_color": "#0a0f2c",
+  "icons": [{ "src": "/assets/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

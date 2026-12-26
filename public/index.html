@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0a0f2c">
+<title>TravelMate — Toshkentdan dunyoga</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/assets/icon.svg">
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<main class="wrap">
+  <div class="hero">
+    <div>
+      <h1>Toshkentdan dunyoga birga uchamiz</h1>
+      <p class="muted">Reys tanlang, joyingizni egallang va siz bilan bir yo‘nalishda ketayotgan sayohatchilar bilan tanishing.</p>
+      <form class="quick panel" action="/flights.html">
+        <label>Qayerdan<select name="from" id="from"></select></label>
+        <label>Qayerga<select name="to" id="to"></select></label>
+        <button class="btn">Reys qidirish</button>
+      </form>
+    </div>
+    <div class="globe" id="globe" aria-label="Toshkentdan parvoz yo‘nalishlari ko‘rsatilgan globus"></div>
+  </div>
+  <section>
+    <h2>Qayerga boramiz?</h2>
+    <p class="muted">Yoqqan shaharni yurakcha bilan saqlab qo‘ying.</p>
+    <div class="cities" id="cities"></div>
+  </section>
+</main>
+<script type="module">
+import { $, el, api, setup, toast, loginUrl } from '/assets/app.js';
+import { createGlobe } from '/assets/globe.js';
+
+const { user } = await setup();
+const { cities } = await api('/flights/cities');
+for (const [code, c] of Object.entries(cities)) {
+  $('#from').add(new Option(c.name, code));
+  $('#to').add(new Option(c.name, code));
+}
+$('#to').value = 'IST';
+
+const favorites = new Set(user?.favorites);
+const hues = { TAS: 205, SKD: 222, BHK: 28, UGC: 172, IST: 350, DXB: 36, DOH: 325, ICN: 262, LHR: 145 };
+for (const [code, city] of Object.entries(cities)) {
+  if (code === 'TAS') continue;
+  const heart = el('button', {
+    className: 'heart', 'aria-label': `${city.name}ni saqlash`, 'aria-pressed': String(favorites.has(code)),
+    onclick: async () => {
+      if (!user) return location.assign(loginUrl());
+      const add = !favorites.has(code);
+      try {
+        await api(`/me/favorites/${code}`, add ? 'PUT' : 'DELETE');
+        add ? favorites.add(code) : favorites.delete(code);
+        heart.setAttribute('aria-pressed', String(add));
+        toast(add ? `${city.name} saqlandi` : `${city.name} olib tashlandi`);
+      } catch (e) { toast(e.message, true); }
+    },
+  }, '♥');
+  const card = el('article', { className: 'city', style: `--h:${hues[code]}` },
+    el('span', { className: 'code', 'aria-hidden': 'true' }, code), heart,
+    el('h3', {}, city.name), el('p', {}, city.about),
+    el('div', { className: 'row' }, el('span', {}, city.country),
+      el('a', { className: 'btn light small', href: `/flights.html?from=TAS&to=${code}` }, 'Reyslar')));
+  card.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    const r = card.getBoundingClientRect();
+    card.style.setProperty('--ry', `${((e.clientX - r.left) / r.width - 0.5) * 16}deg`);
+    card.style.setProperty('--rx', `${(0.5 - (e.clientY - r.top) / r.height) * 16}deg`);
+  });
+  card.addEventListener('pointerleave', () => card.removeAttribute('style') || card.style.setProperty('--h', hues[code]));
+  $('#cities').append(card);
+}
+
+createGlobe($('#globe'), cities, (code) => {
+  location.href = `/flights.html?from=TAS&to=${code === 'TAS' ? 'IST' : code}`;
+}).catch(() => ($('#globe').hidden = true));
+</script>
+</body>
+</html>

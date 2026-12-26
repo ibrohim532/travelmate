@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0a0f2c">
+<title>TravelMate — Kirish</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/assets/icon.svg">
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<main class="wrap auth">
+  <div class="panel" id="card">
+    <h2 id="heading">Xush kelibsiz</h2>
+    <p class="muted">Bron qilish va chatlashish uchun akkaunt kerak.</p>
+    <form id="form">
+      <label id="nameField" hidden>Ismingiz<input id="name" autocomplete="name" minlength="2"></label>
+      <label>Email<input id="email" type="email" autocomplete="email" required></label>
+      <label>Parol<input id="password" type="password" autocomplete="current-password" required></label>
+      <p class="error-text" id="error" role="alert"></p>
+      <button class="btn wide" id="submit">Kirish</button>
+    </form>
+    <div class="or">yoki</div>
+    <a class="btn light wide" href="/auth/google">
+      <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.600 1.200 9.100 3.600l6.800-6.800C35.800 2.400 30.300 0 24 0 14.600 0 6.500 5.400 2.600 13.200l7.900 6.200C12.400 13.700 17.700 9.500 24 9.500z"/><path fill="#4285F4" d="M46.500 24.500c0-1.600-.100-3.100-.400-4.500H24v9h12.700c-.6 3-2.300 5.500-4.800 7.200l7.7 6c4.5-4.2 6.900-10.3 6.9-17.700z"/><path fill="#FBBC05" d="M10.500 28.600A14.500 14.500 0 019.7 24c0-1.6.3-3.1.8-4.6l-7.9-6.2A24 24 0 000 24c0 3.9.9 7.5 2.6 10.800z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.800l-7.700-6c-2.1 1.4-4.9 2.300-8.2 2.300-6.300 0-11.600-4.200-13.500-9.9l-7.9 6.200C6.5 42.6 14.600 48 24 48z"/></svg>
+      Google orqali davom etish
+    </a>
+    <p style="text-align:center;margin-top:20px"><button class="btn ghost small" id="toggle"></button></p>
+  </div>
+</main>
+<script type="module">
+import { $, api, setup } from '/assets/app.js';
+
+const params = new URLSearchParams(location.search);
+// Faqat shu saytdagi yo'lga qaytaramiz (open redirect bo'lmasin).
+const target = new URL(params.get('next') || '/profile.html', location.origin);
+const next = target.origin === location.origin ? target.href : '/profile.html';
+const { user } = await setup();
+if (user && !params.get('error')) location.replace(next);
+
+const ERRORS = {
+  google_not_configured: 'Google orqali kirish hali sozlanmagan. Sayt egasi .env fayliga Google kalitlarini yozishi kerak.',
+  use_password: 'Bu email parol bilan ochilgan. Parol bilan kiring, keyin kabinetda Google’ni ulang.',
+  email_unverified: 'Google emailingiz tasdiqlanmagan.',
+  google_taken: 'Bu Google akkaunt boshqa foydalanuvchiga ulangan.',
+  google_failed: 'Google orqali kirish amalga oshmadi. Qayta urinib ko‘ring.',
+};
+$('#error').textContent = ERRORS[params.get('error')] ?? '';
+
+let register = params.get('mode') === 'register';
+function render() {
+  $('#heading').textContent = register ? 'Akkaunt yarating' : 'Xush kelibsiz';
+  $('#submit').textContent = register ? 'Ro‘yxatdan o‘tish' : 'Kirish';
+  $('#toggle').textContent = register ? 'Akkauntim bor, kirish' : 'Yangi akkaunt ochish';
+  $('#nameField').hidden = !register;
+  $('#name').required = register;
+  $('#password').minLength = register ? 8 : 1;
+  $('#password').autocomplete = register ? 'new-password' : 'current-password';
+}
+render();
+
+$('#toggle').onclick = () => {
+  register = !register;
+  $('#error').textContent = '';
+  render();
+  $('#card').classList.remove('flip');
+  void $('#card').offsetWidth;
+  $('#card').classList.add('flip');
+};
+
+$('#form').onsubmit = async (e) => {
+  e.preventDefault();
+  $('#submit').disabled = true;
+  try {
+    const body = { email: $('#email').value.trim(), password: $('#password').value };
+    if (register) body.name = $('#name').value;
+    await api(register ? '/auth/register' : '/auth/login', 'POST', body);
+    location.href = next;
+  } catch (error) {
+    $('#error').textContent = error.message;
+    $('#submit').disabled = false;
+  }
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0a0f2c">
+<title>TravelMate — Kabinet</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/assets/icon.svg">
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<main class="wrap">
+  <div class="page-head no-print"><h1 id="hello">Kabinet</h1></div>
+  <div class="grid2">
+    <aside class="stack no-print">
+      <form class="panel stack" id="form">
+        <div class="person"><span id="photo"></span><label>Profil rasmi<input type="file" id="file" accept="image/*"></label></div>
+        <label>Ism va familiya<input id="name" required minlength="2"></label>
+        <label>Email<input id="email" disabled></label>
+        <label>Telefon<input id="phone" type="tel" placeholder="+998"></label>
+        <label class="check"><input type="checkbox" id="visible">Meni hamrohlarga ko‘rsatish</label>
+        <button class="btn">Saqlash</button>
+        <div id="google"></div>
+      </form>
+    </aside>
+    <div>
+      <div class="next no-print" id="next" hidden></div>
+      <div class="stats no-print" id="stats"></div>
+      <h2 style="margin-block:30px 14px" class="no-print">Chiptalarim</h2>
+      <div id="bookings"></div>
+    </div>
+  </div>
+</main>
+<script type="module">
+import { $, el, api, setup, toast, money, dateText, avatar } from '/assets/app.js';
+
+const session = await setup({ requireAuth: true });
+let user = session.user;
+const { cities } = await api('/flights/cities');
+const params = new URLSearchParams(location.search);
+if (params.get('booked')) toast('Bron saqlandi. Oq yo‘l!');
+if (params.get('linked')) toast('Google akkaunt ulandi');
+if (params.get('error')) toast('Google sozlanmagan', true);
+
+function renderProfile() {
+  $('#hello').textContent = `Salom, ${user.name.split(' ')[0]}`;
+  $('#photo').replaceChildren(avatar(user));
+  $('#name').value = user.name;
+  $('#email').value = user.email;
+  $('#phone').value = user.phone;
+  $('#visible').checked = user.visibleToTravelers;
+  $('#google').replaceChildren(user.hasGoogle
+    ? el('p', { className: 'muted' }, '✓ Google akkaunt ulangan')
+    : session.googleEnabled ? el('a', { className: 'btn light wide', href: '/auth/google/link' }, 'Google’ni ulash') : '');
+}
+
+async function save(patch, message) {
+  try {
+    ({ user } = await api('/me', 'PATCH', patch));
+    renderProfile();
+    toast(message);
+  } catch (e) { toast(e.message, true); }
+}
+$('#form').onsubmit = (e) => {
+  e.preventDefault();
+  save({ name: $('#name').value, phone: $('#phone').value, visibleToTravelers: $('#visible').checked }, 'Profil saqlandi');
+};
+$('#file').onchange = async () => {
+  const file = $('#file').files[0];
+  if (!file) return;
+  try {
+    // Rasm yuborishdan oldin 192px gacha kichraytiriladi.
+    const image = await createImageBitmap(file);
+    const side = Math.min(image.width, image.height);
+    const canvas = el('canvas', { width: 192, height: 192 });
+    canvas.getContext('2d').drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, 192, 192);
+    save({ avatar: canvas.toDataURL('image/jpeg', 0.85) }, 'Rasm yangilandi');
+  } catch { toast('Bu faylni rasm sifatida ochib bo‘lmadi', true); }
+};
+
+const STATUS = { upcoming: 'Kutilmoqda', completed: 'Tugagan', cancelled: 'Bekor qilingan' };
+let timer;
+
+function renderNext(booking) {
+  clearInterval(timer);
+  $('#next').hidden = !booking;
+  if (!booking) return;
+  const tz = String(cities[booking.from].tz).padStart(2, '0');
+  const departs = new Date(`${booking.date}T${booking.time}:00+${tz}:00`);
+  const count = el('div', { className: 'count' });
+  const tick = () => {
+    const left = Math.max(0, departs - Date.now()) / 1000;
+    count.replaceChildren(...[[left / 86400, 'kun'], [(left % 86400) / 3600, 'soat'], [(left % 3600) / 60, 'daqiqa'], [left % 60, 'soniya']]
+      .map(([v, unit]) => el('div', {}, el('b', {}, Math.floor(v)), unit)));
+  };
+  tick();
+  timer = setInterval(tick, 1000);
+  $('#next').replaceChildren(el('h2', {}, `${cities[booking.to].name} sizni kutmoqda`), count);
+}
+
+function ticket(b) {
+  const saveList = () => api(`/bookings/${b.id}/checklist`, 'PUT', { items: b.checklist }).catch((e) => toast(e.message, true));
+  const summary = () => `Safar ro‘yxati (${b.checklist.filter((i) => i.done).length}/${b.checklist.length})`;
+  const title = el('summary', {}, summary());
+  const node = el('article', { className: `ticket${b.status === 'cancelled' ? ' off' : ''}` },
+    el('div', { className: 'main' },
+      el('strong', {}, b.passenger), el('small', {}, `${b.airline} ${b.flightNumber}, ${STATUS[b.status]}`),
+      el('div', { className: 'legs' },
+        el('div', {}, el('strong', {}, b.from), el('small', {}, b.time)),
+        el('div', { className: 'path' }, `✈ ${dateText(b.date)}`),
+        el('div', {}, el('strong', {}, b.to), el('small', {}, b.arrival))),
+      el('small', {}, `Joy ${b.seat}, ${b.cabin}, ${money(b.price)}, bron ${b.id}`),
+      b.status === 'upcoming' && el('details', {}, title, b.checklist.map((item) =>
+        el('label', { className: 'check' }, el('input', { type: 'checkbox', checked: item.done, onchange: (e) => { item.done = e.target.checked; title.textContent = summary(); saveList(); } }), item.text)))),
+    el('div', { className: 'stub' },
+      b.status !== 'cancelled' ? el('img', { className: 'qr', src: `/bookings/${b.id}/qr`, alt: `${b.id} QR kodi` }) : el('strong', {}, 'Bekor qilingan'),
+      b.status !== 'cancelled' && el('button', { className: 'btn ghost small', onclick: () => {
+        document.body.classList.add('printing-one');
+        node.classList.add('printing');
+        print();
+        document.body.classList.remove('printing-one');
+        node.classList.remove('printing');
+      } }, 'Chop etish'),
+      b.status === 'upcoming' && el('button', { className: 'btn ghost small', onclick: async () => {
+        if (!confirm(`${b.id} bronini bekor qilasizmi?`)) return;
+        try { await api(`/bookings/${b.id}/cancel`, 'PATCH'); toast('Bron bekor qilindi'); load(); } catch (e) { toast(e.message, true); }
+      } }, 'Bekor qilish')));
+  return node;
+}
+
+async function load() {
+  const list = await api('/bookings');
+  const by = (s) => list.filter((b) => b.status === s);
+  renderNext(by('upcoming')[0]);
+  const spent = list.filter((b) => b.status !== 'cancelled').reduce((sum, b) => sum + b.price, 0);
+  $('#stats').replaceChildren(...[[by('upcoming').length, 'kutilayotgan'], [by('completed').length, 'tugagan'], [new Set(list.filter((b) => b.status !== 'cancelled').map((b) => b.to)).size, 'shahar'], [Math.floor(spent / 100_000), 'bonus ball']]
+    .map(([v, label]) => el('div', {}, el('strong', {}, v), label)));
+  $('#bookings').replaceChildren(...(list.length ? list.map(ticket) : [el('div', { className: 'empty' }, 'Hali chiptangiz yo‘q.', el('br'), el('a', { className: 'btn small', href: '/flights.html' }, 'Reys tanlash'))]));
+}
+
+renderProfile();
+load().catch((e) => toast(e.message, true));
+</script>
+</body>
+</html>

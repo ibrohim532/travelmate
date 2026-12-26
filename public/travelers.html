@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0a0f2c">
+<title>TravelMate — Hamrohlar</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/assets/icon.svg">
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<main class="wrap">
+  <div class="page-head"><h1>Siz bilan kim uchyapti?</h1><p class="muted">Kutilayotgan safarlaringizdagi hamrohlar. Faqat o‘zini ko‘rsatishga rozi bo‘lganlar chiqadi, telefon va email yashirin qoladi.</p></div>
+  <div class="panel" id="optin" hidden><p>Siz hozir hamrohlarga ko‘rinmaysiz.</p><button class="btn small" id="show" style="margin-top:12px">Meni ham ko‘rsatish</button></div>
+  <div id="trips" class="stack" style="margin-top:18px"></div>
+</main>
+<script type="module">
+import { $, el, api, setup, toast, avatar, dateText } from '/assets/app.js';
+
+const { user } = await setup({ requireAuth: true });
+const { cities } = await api('/flights/cities');
+$('#optin').hidden = user.visibleToTravelers;
+$('#show').onclick = async () => {
+  try {
+    await api('/me', 'PATCH', { visibleToTravelers: true });
+    $('#optin').hidden = true;
+    toast('Endi hamrohlar sizni ko‘radi');
+  } catch (e) { toast(e.message, true); }
+};
+const trips = await api('/me/travelers');
+$('#trips').replaceChildren(...(trips.length
+  ? trips.map((t) => el('article', { className: 'panel' },
+      el('h3', {}, `${cities[t.from].name} → ${cities[t.to].name}, ${dateText(t.date)}`),
+      t.people.length
+        ? el('div', { className: 'people' }, t.people.map((p) => el('div', { className: 'person' }, avatar(p), el('strong', {}, p.name))))
+        : el('p', { className: 'muted' }, 'Hozircha hamroh topilmadi.'),
+      el('p', { style: 'margin-top:16px' }, el('a', { href: `/chat.html?room=${t.to}` }, `${cities[t.to].name} chatiga o‘tish`))))
+  : [el('div', { className: 'empty' }, 'Hamrohlarni ko‘rish uchun avval reys bron qiling.', el('br'), el('a', { className: 'btn small', href: '/flights.html' }, 'Reys tanlash'))]));
+</script>
+</body>
+</html>
