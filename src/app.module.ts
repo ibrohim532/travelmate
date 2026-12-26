@@ -1,6 +1,5 @@
 import { DynamicModule, Module, Provider } from '@nestjs/common';
 import { AuthenticationModule, google } from '@nestjs/authentication';
-import { ThrottlerModule } from '@nestjs/throttler';
 import { AuthController } from './auth.controller.js';
 import { BookingsController } from './bookings.controller.js';
 import { BookingsService } from './bookings.service.js';
@@ -57,7 +56,6 @@ export class AppModule {
             },
           }),
         }),
-        ThrottlerModule.forRoot([{ ttl: 60_000, limit: 20 }]),
       ],
       controllers: [
         AuthController,

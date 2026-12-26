@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Inject, Post, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { Authenticate, CurrentUser, PasswordHasher, Public, SignInService } from '@nestjs/authentication';
-import { ThrottlerGuard } from '@nestjs/throttler';
 import { z } from 'zod';
+import { RateLimit } from './rate-limit.guard.js';
 import type { User } from './db.service.js';
 import { UsersService } from './users.service.js';
 
@@ -29,7 +29,7 @@ export class AuthController {
   }
 
   @Public()
-  @UseGuards(ThrottlerGuard)
+  @UseGuards(RateLimit(20))
   @Post('register')
   async register(@Body({ schema: registerSchema }) body: z.infer<typeof registerSchema>) {
     const passwordHash = await this.hasher.hash(body.password);
@@ -39,7 +39,7 @@ export class AuthController {
   }
 
   @Public()
-  @UseGuards(ThrottlerGuard)
+  @UseGuards(RateLimit(20))
   @Post('login')
   @HttpCode(200)
   async login(@Body({ schema: loginSchema }) body: z.infer<typeof loginSchema>) {

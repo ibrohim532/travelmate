@@ -90,6 +90,13 @@ describe('TravelMate (e2e)', () => {
     await agent().post('/auth/register').send({ name: 'Xx', email: 'a@example.com', password: 'secret123' }).expect(409);
   });
 
+  it('limits repeated sign-in attempts', async () => {
+    const a = agent();
+    const attempt = () => a.post('/auth/login').send({ email: 'x@example.com', password: 'wrong' });
+    for (let i = 0; i < 20; i++) await attempt().expect(401);
+    await attempt().expect(429);
+  });
+
   it('requires sign-in for private routes', async () => {
     await agent().get('/bookings').expect(401);
     await agent().get('/chat/umumiy').expect(401);
